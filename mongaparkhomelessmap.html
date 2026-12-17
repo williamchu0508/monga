@@ -1,0 +1,2926 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>艋舺公園周邊無家者支持網絡｜互動地圖</title>
+
+  <!-- Google Fonts: Noto Serif TC（報紙刊頭與標題）& Noto Sans TC（內文與標籤） -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;700&family=Noto+Serif+TC:wght@600;700;900&display=swap" rel="stylesheet" />
+
+  <!-- MapLibre GL JS 6.22.0（已修正沙盒 iframe / srcdoc 與本機檔案的 Worker 通訊問題） -->
+  <link href="https://cdn.jsdelivr.net/npm/maplibre-gl@6.22.0/dist/maplibre-gl.css" rel="stylesheet" />
+
+  <style>
+    :root {
+      --font-serif: 'Noto Serif TC', 'Songti TC', 'PMingLiU', serif;
+      --font-sans: 'Noto Sans TC', 'PingFang TC', 'Microsoft JhengHei', -apple-system, BlinkMacSystemFont, sans-serif;
+
+      /* 暖米白報紙風色票 */
+      --paper-bg: #F4EFE6;
+      --paper-surface: rgba(255, 253, 248, 0.94);
+      --paper-card: #FFFDF8;
+      --paper-soft: #F6F1E7;
+      --ink-primary: #262320;
+      --ink-secondary: #575047;
+      --ink-muted: #7A7165;
+      --rule-strong: #262320;
+      --rule-subtle: #CFC6B6;
+      --rule-light: #E4DDD0;
+
+      /* 核心介面強調色（其餘類別色由 JS CATEGORY_META 統一注入） */
+      --color-gov: #1E56A0;
+      --color-center: #262320;
+      --color-core-ring: #A65A3A;
+
+      --shadow-panel: 0 6px 20px -4px rgba(38, 35, 32, 0.12), 0 2px 6px -1px rgba(38, 35, 32, 0.06);
+      --shadow-card: 0 14px 30px -6px rgba(38, 35, 32, 0.22), 0 4px 10px -2px rgba(38, 35, 32, 0.08);
+    }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    html, body {
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      font-family: var(--font-sans);
+      background-color: var(--paper-bg);
+      color: var(--ink-primary);
+      -webkit-font-smoothing: antialiased;
+    }
+
+    /* 滿版地圖畫布 */
+    #map {
+      width: 100vw;
+      height: 100vh;
+      background-color: var(--paper-bg);
+    }
+
+    /* =========================================
+       左上角：報紙刊頭卡片
+    ========================================= */
+    .masthead-panel {
+      position: fixed;
+      top: 14px;
+      left: 14px;
+      z-index: 1000;
+      width: 288px;
+      overflow: hidden;
+      background: var(--paper-surface);
+      backdrop-filter: blur(8px);
+      -webkit-backdrop-filter: blur(8px);
+      border: 1px solid var(--rule-subtle);
+      border-top: 3px double var(--rule-strong);
+      border-radius: 6px;
+      padding: 12px 14px 11px;
+      box-shadow: var(--shadow-panel);
+      transition:
+        width 0.34s cubic-bezier(0.22, 1, 0.36, 1),
+        padding 0.34s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+
+    .masthead-panel.is-collapsed {
+      width: 224px;
+      padding: 8px 11px;
+    }
+
+    .masthead-kicker-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      margin-bottom: 4px;
+      transition: margin-bottom 0.3s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+
+    .masthead-panel.is-collapsed .masthead-kicker-row {
+      margin-bottom: 1px;
+    }
+
+    .masthead-kicker {
+      display: flex;
+      align-items: center;
+      flex: 1;
+      gap: 6px;
+      font-size: 10px;
+      font-weight: 700;
+      letter-spacing: 0.12em;
+      color: var(--color-core-ring);
+      white-space: nowrap;
+    }
+
+    .masthead-kicker::after {
+      content: '';
+      flex: 1;
+      height: 1px;
+      background: var(--rule-light);
+      transform-origin: left center;
+      transition:
+        transform 0.28s cubic-bezier(0.22, 1, 0.36, 1),
+        opacity 0.22s ease;
+    }
+
+    .masthead-panel.is-collapsed .masthead-kicker::after {
+      transform: scaleX(0);
+      opacity: 0;
+    }
+
+    .masthead-title {
+      font-family: var(--font-serif);
+      font-size: 16.5px;
+      font-weight: 900;
+      line-height: 1.3;
+      color: var(--ink-primary);
+      letter-spacing: 0.02em;
+      white-space: nowrap;
+      transition: font-size 0.34s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+
+    .masthead-panel.is-collapsed .masthead-title {
+      font-size: 14px;
+    }
+
+    /* 面板內容平滑展開／收合容器（以 CSS Grid 0fr <-> 1fr 實現流暢高度過渡） */
+    .panel-collapse-wrap {
+      display: grid;
+      grid-template-rows: 1fr;
+      opacity: 1;
+      transition:
+        grid-template-rows 0.34s cubic-bezier(0.22, 1, 0.36, 1),
+        opacity 0.24s ease 0.04s;
+    }
+
+    .panel-collapse-inner {
+      overflow: hidden;
+      min-height: 0;
+      transform: translateY(0);
+      transition: transform 0.34s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+
+    .is-collapsed .panel-collapse-wrap {
+      grid-template-rows: 0fr;
+      opacity: 0;
+      pointer-events: none;
+      transition:
+        grid-template-rows 0.3s cubic-bezier(0.4, 0, 0.2, 1),
+        opacity 0.18s ease;
+    }
+
+    .is-collapsed .panel-collapse-inner {
+      transform: translateY(-6px);
+    }
+
+    .is-collapsed .panel-collapse-wrap--bottom .panel-collapse-inner {
+      transform: translateY(6px);
+    }
+
+    /* 面板收合／展開共用按鈕（純 CSS 動畫 + / − 圖示） */
+    .panel-toggle-btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      width: 22px;
+      height: 22px;
+      font-family: var(--font-sans);
+      color: var(--ink-secondary);
+      background: var(--paper-soft);
+      border: 1px solid var(--rule-subtle);
+      border-radius: 4px;
+      padding: 0;
+      line-height: 1;
+      cursor: pointer;
+      flex-shrink: 0;
+      transition:
+        background-color 0.15s ease,
+        border-color 0.15s ease,
+        color 0.15s ease,
+        transform 0.14s ease;
+    }
+
+    .panel-toggle-btn:hover {
+      background: #ECE4D6;
+      border-color: var(--ink-muted);
+      color: var(--ink-primary);
+    }
+
+    .panel-toggle-btn:active {
+      transform: scale(0.92);
+    }
+
+    .panel-toggle-btn .toggle-icon {
+      position: relative;
+      width: 10px;
+      height: 10px;
+      display: block;
+    }
+
+    .panel-toggle-btn .toggle-icon::before,
+    .panel-toggle-btn .toggle-icon::after {
+      content: '';
+      position: absolute;
+      top: 50%;
+      left: 50%;
+      background-color: currentColor;
+      border-radius: 1px;
+      transition:
+        transform 0.3s cubic-bezier(0.22, 1, 0.36, 1),
+        opacity 0.22s ease;
+    }
+
+    .panel-toggle-btn .toggle-icon::before {
+      width: 10px;
+      height: 1.8px;
+      transform: translate(-50%, -50%);
+    }
+
+    .panel-toggle-btn .toggle-icon::after {
+      width: 1.8px;
+      height: 10px;
+      transform: translate(-50%, -50%) rotate(90deg) scaleY(0);
+      opacity: 0;
+    }
+
+    .panel-toggle-btn[aria-expanded="false"] .toggle-icon::after {
+      transform: translate(-50%, -50%) rotate(0deg) scaleY(1);
+      opacity: 1;
+    }
+
+    .masthead-subtitle {
+      font-size: 11.5px;
+      line-height: 1.45;
+      color: var(--ink-secondary);
+      padding-top: 5px;
+      margin-bottom: 10px;
+    }
+
+    .view-actions {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 6px;
+    }
+
+    .btn-view {
+      font-family: var(--font-sans);
+      font-size: 11px;
+      font-weight: 700;
+      color: var(--ink-primary);
+      background: var(--paper-soft);
+      border: 1px solid var(--rule-subtle);
+      border-radius: 4px;
+      padding: 5px 8px;
+      cursor: pointer;
+      transition: background-color 0.16s ease, border-color 0.16s ease, color 0.16s ease;
+      text-align: center;
+    }
+
+    .btn-view:hover {
+      background: #ECE4D6;
+      border-color: var(--ink-muted);
+    }
+
+    .btn-view.is-active {
+      background: var(--ink-primary);
+      color: #FFFDF8;
+      border-color: var(--ink-primary);
+    }
+
+    /* =========================================
+       左下角：可點擊篩選報紙圖例框
+    ========================================= */
+    .legend-panel {
+      position: fixed;
+      bottom: 14px;
+      left: 14px;
+      z-index: 1000;
+      width: 244px;
+      overflow: hidden;
+      background: var(--paper-surface);
+      backdrop-filter: blur(8px);
+      -webkit-backdrop-filter: blur(8px);
+      border: 1px solid var(--rule-subtle);
+      border-radius: 6px;
+      padding: 10px 12px;
+      box-shadow: var(--shadow-panel);
+      transition:
+        width 0.34s cubic-bezier(0.22, 1, 0.36, 1),
+        padding 0.34s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+
+    .legend-panel.is-collapsed {
+      width: 116px;
+      padding: 8px 11px;
+    }
+
+    .legend-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      padding-bottom: 6px;
+      border-bottom: 1px solid var(--rule-light);
+      transition:
+        padding-bottom 0.3s cubic-bezier(0.22, 1, 0.36, 1),
+        border-bottom-color 0.24s ease;
+    }
+
+    .legend-panel.is-collapsed .legend-header {
+      padding-bottom: 0;
+      border-bottom-color: transparent;
+    }
+
+    .legend-header-actions {
+      display: flex;
+      align-items: center;
+      gap: 4px;
+      transition: gap 0.28s ease;
+    }
+
+    .legend-panel.is-collapsed .legend-header-actions {
+      gap: 0;
+    }
+
+    .legend-title {
+      font-family: var(--font-serif);
+      font-size: 12.5px;
+      font-weight: 700;
+      color: var(--ink-primary);
+      letter-spacing: 0.04em;
+      white-space: nowrap;
+      flex-shrink: 0;
+    }
+
+    .btn-show-all {
+      font-family: var(--font-sans);
+      font-size: 11px;
+      font-weight: 500;
+      color: var(--color-gov);
+      background: transparent;
+      border: none;
+      cursor: pointer;
+      padding: 1px 4px;
+      border-radius: 3px;
+      white-space: nowrap;
+      max-width: 64px;
+      overflow: hidden;
+      transition:
+        opacity 0.2s ease,
+        max-width 0.28s cubic-bezier(0.22, 1, 0.36, 1),
+        padding 0.28s ease,
+        background-color 0.15s ease;
+    }
+
+    .btn-show-all:hover {
+      background-color: rgba(30, 86, 160, 0.08);
+    }
+
+    .btn-show-all.is-hidden {
+      opacity: 0;
+      pointer-events: none;
+    }
+
+    .legend-panel.is-collapsed .btn-show-all {
+      max-width: 0;
+      opacity: 0;
+      padding-left: 0;
+      padding-right: 0;
+      pointer-events: none;
+    }
+
+    /* 左下角模式切換 Switch（組織類別 <-> 服務功能，含平滑滑動底塊） */
+    .filter-mode-switch {
+      position: relative;
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 3px;
+      margin-top: 7px;
+      padding: 2px;
+      background: var(--paper-soft);
+      border: 1px solid var(--rule-light);
+      border-radius: 5px;
+    }
+
+    .mode-switch-thumb {
+      position: absolute;
+      top: 2px;
+      bottom: 2px;
+      left: 2px;
+      width: calc(50% - 3.5px);
+      background: var(--paper-card);
+      border-radius: 3.5px;
+      box-shadow: 0 1px 3px rgba(38, 35, 32, 0.14);
+      pointer-events: none;
+      transform: translateX(0);
+      transition: transform 0.32s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+
+    .filter-mode-switch.is-function-mode .mode-switch-thumb {
+      transform: translateX(calc(100% + 3px));
+    }
+
+    .mode-switch-btn {
+      position: relative;
+      z-index: 1;
+      font-family: var(--font-sans);
+      font-size: 11px;
+      font-weight: 700;
+      color: var(--ink-secondary);
+      background: transparent;
+      border: none;
+      border-radius: 3.5px;
+      padding: 4px 6px;
+      cursor: pointer;
+      transition: color 0.22s ease;
+    }
+
+    .mode-switch-btn:hover {
+      color: var(--ink-primary);
+    }
+
+    .mode-switch-btn.is-active {
+      color: var(--ink-primary);
+    }
+
+    /* 分頁切換過場舞台（高度平滑過渡＋雙面板左右滑動淡入淡出） */
+    .filter-stage {
+      position: relative;
+      overflow: hidden;
+      transition: height 0.32s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+
+    .filter-pane {
+      position: absolute;
+      top: 0;
+      left: 0;
+      width: 100%;
+      padding-bottom: 1px;
+      opacity: 0;
+      visibility: hidden;
+      pointer-events: none;
+      transition:
+        opacity 0.24s ease,
+        transform 0.32s cubic-bezier(0.22, 1, 0.36, 1),
+        visibility 0.24s ease;
+      will-change: opacity, transform;
+    }
+
+    .filter-pane--category {
+      transform: translateX(-16px);
+    }
+
+    .filter-pane--function {
+      transform: translateX(16px);
+    }
+
+    .filter-pane.is-active {
+      opacity: 1;
+      visibility: visible;
+      pointer-events: auto;
+      transform: translateX(0);
+    }
+
+    .legend-list {
+      display: flex;
+      flex-direction: column;
+      gap: 5px;
+      padding-top: 7px;
+    }
+
+    .legend-item {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      width: 100%;
+      padding: 5px 8px;
+      font-family: var(--font-sans);
+      font-size: 12px;
+      font-weight: 500;
+      color: var(--ink-primary);
+      background: var(--paper-card);
+      border: 1px solid var(--rule-light);
+      border-radius: 4px;
+      cursor: pointer;
+      transition: background-color 0.16s ease, border-color 0.16s ease, opacity 0.16s ease;
+      text-align: left;
+    }
+
+    .legend-item:hover {
+      border-color: var(--rule-subtle);
+      background: #FFFFFF;
+    }
+
+    .legend-item-left {
+      display: flex;
+      align-items: center;
+      gap: 7px;
+    }
+
+    .legend-dot {
+      width: 10px;
+      height: 10px;
+      border-radius: 50%;
+      border: 1.5px solid #FFFDF8;
+      box-shadow: 0 0 0 1px rgba(38, 35, 32, 0.2);
+      flex-shrink: 0;
+    }
+
+    .legend-count {
+      font-size: 10.5px;
+      font-weight: 700;
+      color: var(--ink-secondary);
+      background: var(--paper-soft);
+      padding: 1px 6px;
+      border-radius: 999px;
+    }
+
+    .legend-item.is-inactive {
+      opacity: 0.42;
+      filter: grayscale(85%);
+      background: transparent;
+    }
+
+    .legend-item.is-inactive .legend-label {
+      text-decoration: line-through;
+    }
+
+    /* 服務功能分頁：單選膠囊按鈕（自動換行適應手機版寬度） */
+    .legend-list.is-pill-group {
+      flex-direction: row;
+      flex-wrap: wrap;
+      gap: 5px;
+    }
+
+    .legend-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      padding: 4px 9px;
+      font-family: var(--font-sans);
+      font-size: 11.5px;
+      font-weight: 500;
+      line-height: 1.3;
+      color: var(--ink-primary);
+      background: var(--paper-card);
+      border: 1px solid var(--rule-subtle);
+      border-radius: 999px;
+      cursor: pointer;
+      transition: background-color 0.16s ease, border-color 0.16s ease, color 0.16s ease, transform 0.12s ease;
+    }
+
+    .legend-pill:hover {
+      background: #FFFFFF;
+      border-color: var(--ink-muted);
+    }
+
+    .legend-pill:active {
+      transform: scale(0.96);
+    }
+
+    .legend-pill-count {
+      font-size: 10.5px;
+      font-weight: 700;
+      color: var(--ink-muted);
+    }
+
+    .legend-pill.is-selected {
+      background: var(--ink-primary);
+      border-color: var(--ink-primary);
+      color: #FFFDF8;
+      font-weight: 700;
+    }
+
+    .legend-pill.is-selected .legend-pill-count {
+      color: rgba(255, 253, 248, 0.78);
+    }
+
+    /* 服務功能動態導讀區塊（切換膠囊時輕柔淡入） */
+    @keyframes guideReveal {
+      from {
+        opacity: 0;
+        transform: translateY(3px);
+      }
+      to {
+        opacity: 1;
+        transform: translateY(0);
+      }
+    }
+
+    .function-guide {
+      margin-top: 7px;
+      padding: 6px 8px;
+      font-size: 11px;
+      line-height: 1.45;
+      color: var(--ink-secondary);
+      background: var(--paper-soft);
+      border-left: 2.5px solid var(--color-core-ring);
+      border-radius: 0 4px 4px 0;
+    }
+
+    .function-guide.is-updating {
+      animation: guideReveal 0.24s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+
+    .legend-divider {
+      height: 1px;
+      background: var(--rule-light);
+      margin: 8px 0 7px;
+    }
+
+    .legend-refs {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+
+    .legend-ref-row {
+      display: flex;
+      align-items: center;
+      gap: 7px;
+      font-size: 10.5px;
+      color: var(--ink-secondary);
+      line-height: 1.3;
+    }
+
+    .ref-center-dot {
+      width: 10px;
+      height: 10px;
+      border-radius: 50%;
+      background: var(--color-center);
+      border: 2px solid #FFFDF8;
+      box-shadow: 0 0 0 1.5px var(--color-center);
+      flex-shrink: 0;
+    }
+
+    .ref-dashed-line {
+      width: 14px;
+      height: 0;
+      border-top: 2px dashed var(--color-core-ring);
+      flex-shrink: 0;
+    }
+
+    .ref-mask-swatch {
+      width: 12px;
+      height: 9px;
+      border-radius: 2px;
+      background: rgba(46, 40, 34, 0.34);
+      border: 1px solid #786F63;
+      flex-shrink: 0;
+    }
+
+    /* 服務功能分頁時平滑展開三色屬性對照，便於觀察公私協力結構 */
+    .attr-key-collapse {
+      display: grid;
+      grid-template-rows: 0fr;
+      opacity: 0;
+      transition:
+        grid-template-rows 0.32s cubic-bezier(0.22, 1, 0.36, 1),
+        opacity 0.24s ease;
+    }
+
+    .attr-key-collapse.is-visible {
+      grid-template-rows: 1fr;
+      opacity: 1;
+    }
+
+    .attr-key-collapse-inner {
+      overflow: hidden;
+      min-height: 0;
+    }
+
+    .ref-attr-row {
+      flex-wrap: wrap;
+      gap: 6px 9px;
+      padding-bottom: 5px;
+      margin-bottom: 3px;
+      border-bottom: 1px dashed var(--rule-light);
+    }
+
+    .ref-attr-chip {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      font-size: 10px;
+      font-weight: 500;
+      color: var(--ink-secondary);
+      white-space: nowrap;
+    }
+
+    .ref-attr-dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      border: 1px solid #FFFDF8;
+      box-shadow: 0 0 0 1px rgba(38, 35, 32, 0.18);
+      flex-shrink: 0;
+    }
+
+    /* =========================================
+       右下角：縮放按鈕與低調資料來源註記
+    ========================================= */
+    .bottom-right-controls {
+      position: fixed;
+      bottom: 14px;
+      right: 14px;
+      z-index: 1000;
+      display: flex;
+      flex-direction: column;
+      align-items: flex-end;
+      gap: 8px;
+    }
+
+    .zoom-group {
+      display: flex;
+      flex-direction: column;
+      background: var(--paper-surface);
+      backdrop-filter: blur(8px);
+      -webkit-backdrop-filter: blur(8px);
+      border: 1px solid var(--rule-subtle);
+      border-radius: 6px;
+      overflow: hidden;
+      box-shadow: var(--shadow-panel);
+    }
+
+    .zoom-btn {
+      width: 34px;
+      height: 34px;
+      border: none;
+      background: transparent;
+      color: var(--ink-primary);
+      font-size: 18px;
+      font-weight: 500;
+      line-height: 1;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      transition: background-color 0.15s ease;
+    }
+
+    .zoom-btn:hover {
+      background-color: var(--paper-soft);
+    }
+
+    .zoom-btn:first-child {
+      border-bottom: 1px solid var(--rule-light);
+    }
+
+    .attribution-note {
+      font-size: 10px;
+      color: var(--ink-muted);
+      background: rgba(244, 239, 230, 0.85);
+      padding: 2px 7px;
+      border-radius: 4px;
+      border: 1px solid rgba(207, 198, 182, 0.65);
+    }
+
+    .attribution-note a {
+      color: var(--ink-secondary);
+      text-decoration: none;
+    }
+
+    .attribution-note a:hover {
+      text-decoration: underline;
+    }
+
+    /* =========================================
+       異常提示條
+    ========================================= */
+    .map-status-toast {
+      position: fixed;
+      top: 14px;
+      right: 14px;
+      z-index: 3000;
+      max-width: 300px;
+      padding: 8px 12px;
+      font-size: 12px;
+      line-height: 1.45;
+      color: #FFFDF8;
+      background: rgba(38, 35, 32, 0.92);
+      border-radius: 6px;
+      box-shadow: var(--shadow-panel);
+      opacity: 0;
+      pointer-events: none;
+      transform: translateY(-6px);
+      transition: opacity 0.2s ease, transform 0.2s ease;
+    }
+
+    .map-status-toast.is-visible {
+      opacity: 1;
+      transform: translateY(0);
+    }
+
+    /* =========================================
+       同心圓文字標籤與艋舺公園中心點標記
+    ========================================= */
+    .ring-label {
+      font-family: var(--font-sans);
+      font-size: 11px;
+      font-weight: 700;
+      letter-spacing: 0.06em;
+      white-space: nowrap;
+      padding: 2px 8px;
+      border-radius: 999px;
+      pointer-events: none;
+      user-select: none;
+    }
+
+    .ring-label-1km {
+      color: #8C472B;
+      background: rgba(255, 253, 248, 0.92);
+      border: 1px dashed #A65A3A;
+      box-shadow: 0 2px 6px rgba(38, 35, 32, 0.1);
+    }
+
+    .ring-label-3km {
+      color: #4E473F;
+      background: rgba(255, 253, 248, 0.9);
+      border: 1px solid #968C7E;
+      box-shadow: 0 2px 6px rgba(38, 35, 32, 0.12);
+    }
+
+    /* 注意：不可覆蓋 .maplibregl-marker 預設的 position: absolute，否則標記會垂直錯位 */
+    .center-marker {
+      z-index: 150;
+      width: 18px;
+      height: 18px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      pointer-events: none;
+    }
+
+    .center-ring {
+      position: absolute;
+      width: 18px;
+      height: 18px;
+      border-radius: 50%;
+      background: rgba(38, 35, 32, 0.18);
+      border: 1.5px solid rgba(38, 35, 32, 0.55);
+    }
+
+    .center-core {
+      position: relative;
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: var(--color-center);
+      border: 2px solid #FFFDF8;
+      box-shadow: 0 1px 4px rgba(38, 35, 32, 0.35);
+    }
+
+    .center-tag {
+      position: absolute;
+      left: 22px;
+      top: -2px;
+      font-family: var(--font-sans);
+      font-size: 11.5px;
+      font-weight: 700;
+      color: #FFFDF8;
+      background: var(--color-center);
+      padding: 2px 8px;
+      height: 22px;
+      line-height: 18px;
+      border-radius: 4px;
+      white-space: nowrap;
+      box-shadow: 0 3px 8px rgba(38, 35, 32, 0.25);
+    }
+
+    /* =========================================
+       社福組織標記點（偶數尺寸與整數對齊，確保全倍率字體銳利）
+    ========================================= */
+    .org-marker-root {
+      z-index: 40;
+      width: 14px;
+      height: 14px;
+    }
+
+    .org-marker-root.is-open {
+      z-index: 200;
+    }
+
+    .org-trigger {
+      position: relative;
+      width: 14px;
+      height: 14px;
+      cursor: pointer;
+    }
+
+    .org-dot {
+      position: absolute;
+      top: 0;
+      left: 0;
+      width: 14px;
+      height: 14px;
+      border-radius: 50%;
+      background-color: var(--marker-color);
+      border: 2px solid #FFFDF8;
+      box-shadow: 0 2px 6px rgba(38, 35, 32, 0.32);
+      transition:
+        transform 0.2s ease,
+        box-shadow 0.2s ease,
+        opacity 0.26s cubic-bezier(0.22, 1, 0.36, 1);
+    }
+
+    .org-marker-root:hover .org-dot,
+    .org-marker-root.is-open .org-dot {
+      transform: scale(1.22);
+      box-shadow: 0 0 0 4px var(--marker-halo), 0 2px 8px rgba(38, 35, 32, 0.35);
+    }
+
+    /* 據點短名稱標籤：偶數高度 + 純整數像素偏移，避免半像素模糊 */
+    .org-short-label {
+      position: absolute;
+      height: 22px;
+      line-height: 20px;
+      padding: 0 7px;
+      font-family: var(--font-sans);
+      font-size: 12px;
+      font-weight: 700;
+      color: var(--ink-primary);
+      background: rgba(255, 253, 248, 0.96);
+      border: 1px solid rgba(186, 176, 160, 0.9);
+      border-radius: 4px;
+      white-space: nowrap;
+      box-shadow: 0 2px 6px rgba(38, 35, 32, 0.12);
+      transition:
+        opacity 0.24s cubic-bezier(0.22, 1, 0.36, 1),
+        visibility 0.24s ease,
+        border-color 0.16s ease,
+        color 0.16s ease;
+      user-select: none;
+    }
+
+    .org-short-label.dir-right {
+      left: 19px;
+      top: -4px;
+    }
+
+    .org-short-label.dir-left {
+      right: 19px;
+      top: -4px;
+    }
+
+    .org-short-label.dir-top {
+      bottom: 20px;
+      left: 0;
+    }
+
+    .org-short-label.dir-bottom {
+      top: 20px;
+      left: 0;
+    }
+
+    .org-marker-root:hover .org-short-label,
+    .org-marker-root.is-open .org-short-label {
+      border-color: var(--marker-color);
+      color: var(--marker-color);
+      box-shadow: 0 3px 10px rgba(38, 35, 32, 0.16);
+    }
+
+    /* 篩選未符合條件之據點：淡化圓點並隱藏白底標籤，保留整體空間分布脈絡 */
+    .org-marker-root.is-dimmed {
+      z-index: 10;
+      pointer-events: none;
+    }
+
+    .org-marker-root.is-dimmed .org-trigger {
+      pointer-events: none;
+      cursor: default;
+    }
+
+    .org-marker-root.is-dimmed .org-dot {
+      opacity: 0.15;
+      transform: scale(0.92);
+      box-shadow: none;
+    }
+
+    .org-marker-root.is-dimmed .org-short-label {
+      opacity: 0;
+      visibility: hidden;
+      pointer-events: none;
+    }
+
+    /* =========================================
+       獨立頂層浮動資訊卡片（滑入／點擊顯示）
+    ========================================= */
+    .floating-org-card {
+      position: fixed;
+      top: 0;
+      left: 0;
+      z-index: 2000;
+      width: 238px;
+      opacity: 0;
+      visibility: hidden;
+      pointer-events: none;
+      transition:
+        opacity 0.2s cubic-bezier(0.22, 1, 0.36, 1),
+        transform 0.22s cubic-bezier(0.22, 1, 0.36, 1),
+        visibility 0.2s ease;
+      will-change: opacity, transform;
+    }
+
+    .floating-org-card.open-right {
+      transform: translateX(-6px);
+    }
+
+    .floating-org-card.open-left {
+      transform: translateX(6px);
+    }
+
+    .floating-org-card.is-open {
+      opacity: 1;
+      visibility: visible;
+      pointer-events: auto;
+      transform: translateX(0);
+    }
+
+    .card-inner {
+      background: var(--paper-card);
+      border: 1px solid var(--rule-subtle);
+      border-radius: 6px;
+      overflow: hidden;
+      box-shadow: var(--shadow-card);
+    }
+
+    .card-topbar {
+      height: 4px;
+      background-color: var(--marker-color);
+    }
+
+    .card-body {
+      padding: 11px 13px 12px;
+    }
+
+    .card-meta {
+      display: flex;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 5px;
+      margin-bottom: 6px;
+    }
+
+    .badge-category {
+      font-size: 10px;
+      font-weight: 700;
+      line-height: 1.3;
+      color: var(--marker-color);
+      background: var(--marker-bg);
+      padding: 2px 6px;
+      border-radius: 3px;
+    }
+
+    .badge-outside {
+      font-size: 10px;
+      font-weight: 700;
+      line-height: 1.3;
+      color: var(--color-core-ring);
+      background: #F8EDE6;
+      border: 1px dashed rgba(166, 90, 58, 0.45);
+      padding: 1px 6px;
+      border-radius: 3px;
+    }
+
+    .card-title {
+      font-family: var(--font-serif);
+      font-size: 14px;
+      font-weight: 900;
+      line-height: 1.35;
+      color: var(--ink-primary);
+      margin-bottom: 6px;
+    }
+
+    .card-desc {
+      font-size: 11.5px;
+      line-height: 1.5;
+      color: var(--ink-secondary);
+      margin-bottom: 8px;
+    }
+
+    .card-functions-box {
+      background: var(--paper-soft);
+      border: 1px solid var(--rule-light);
+      border-left: 2.5px solid var(--marker-color);
+      border-radius: 0 4px 4px 0;
+      padding: 6px 8px;
+      margin-bottom: 9px;
+    }
+
+    .card-functions-label {
+      font-size: 10px;
+      font-weight: 700;
+      letter-spacing: 0.06em;
+      color: var(--ink-muted);
+      margin-bottom: 2px;
+    }
+
+    .card-functions-text {
+      font-size: 11.5px;
+      line-height: 1.45;
+      font-weight: 500;
+      color: var(--ink-primary);
+    }
+
+    .card-actions {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+
+    .card-link-btn {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      width: 100%;
+      padding: 6px 10px;
+      font-size: 11.5px;
+      font-weight: 700;
+      color: #FFFDF8;
+      background: var(--marker-color);
+      border-radius: 4px;
+      text-decoration: none;
+      transition: filter 0.15s ease, transform 0.12s ease;
+    }
+
+    .card-link-btn:hover {
+      filter: brightness(0.92);
+    }
+
+    .card-link-btn:active {
+      transform: scale(0.98);
+    }
+
+    .card-map-btn {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 5px;
+      width: 100%;
+      padding: 5px 10px;
+      font-size: 11.5px;
+      font-weight: 700;
+      color: var(--ink-primary);
+      background: var(--paper-soft);
+      border: 1px solid var(--rule-subtle);
+      border-radius: 4px;
+      text-decoration: none;
+      transition: background-color 0.15s ease, border-color 0.15s ease, transform 0.12s ease;
+    }
+
+    .card-map-btn:hover {
+      background: #ECE4D6;
+      border-color: var(--ink-muted);
+    }
+
+    .card-map-btn:active {
+      transform: scale(0.98);
+    }
+
+    .card-map-btn svg {
+      width: 13px;
+      height: 13px;
+      flex-shrink: 0;
+      color: var(--color-core-ring);
+    }
+
+    /* =========================================
+       行動裝置響應式調整（避免面板遮擋與破版）
+    ========================================= */
+    @media (max-width: 640px) {
+      .masthead-panel {
+        top: 10px;
+        left: 10px;
+        width: calc(100vw - 20px);
+        max-width: 288px;
+        padding: 10px 12px;
+      }
+
+      .masthead-panel.is-collapsed {
+        width: 214px;
+        padding: 7px 10px;
+      }
+
+      .masthead-title {
+        font-size: 15px;
+      }
+
+      .masthead-panel.is-collapsed .masthead-title {
+        font-size: 13.5px;
+      }
+
+      .legend-panel {
+        bottom: 10px;
+        left: 10px;
+        width: calc(100vw - 64px);
+        max-width: 244px;
+        padding: 9px 10px;
+      }
+
+      .legend-panel.is-collapsed {
+        width: 112px;
+        padding: 7px 10px;
+      }
+
+      .bottom-right-controls {
+        bottom: 10px;
+        right: 10px;
+        gap: 6px;
+      }
+
+      .zoom-btn {
+        width: 32px;
+        height: 32px;
+        font-size: 17px;
+      }
+
+      .attribution-note {
+        font-size: 9px;
+        padding: 2px 5px;
+        max-width: 150px;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+
+      .floating-org-card {
+        width: min(236px, calc(100vw - 24px));
+      }
+
+      .org-short-label {
+        font-size: 11px;
+        height: 20px;
+        line-height: 18px;
+        padding: 0 6px;
+      }
+
+      .center-tag {
+        font-size: 11px;
+        height: 20px;
+        line-height: 16px;
+        padding: 2px 6px;
+      }
+    }
+  </style>
+</head>
+<body>
+  <!-- 滿版向量地圖容器 -->
+  <div id="map"></div>
+
+  <!-- 異常或載入狀態提示條 -->
+  <div id="mapStatusToast" class="map-status-toast" role="status" aria-live="polite"></div>
+
+  <!-- 獨立頂層浮動資訊卡片 -->
+  <div id="floatingOrgCard" class="floating-org-card" aria-hidden="true"></div>
+
+  <!-- 左上角：報紙刊頭與視野切換面板 -->
+  <header class="masthead-panel" id="mastheadPanel">
+    <div class="masthead-kicker-row">
+      <div class="masthead-kicker">專題互動地圖</div>
+      <button type="button" class="panel-toggle-btn" id="btnToggleMasthead" aria-expanded="true" title="收合標題欄" aria-label="收合標題欄">
+        <span class="toggle-icon" aria-hidden="true"></span>
+      </button>
+    </div>
+    <h1 class="masthead-title">艋舺公園周邊無家者支持網絡</h1>
+    <div class="panel-collapse-wrap">
+      <div class="panel-collapse-inner">
+        <p class="masthead-subtitle">以艋舺公園為中心，呈現半徑 1 公里核心圈與 3 公里探索範圍內 15 處公私與宗教社福據點分布。</p>
+        <div class="view-actions">
+          <button type="button" class="btn-view is-active" id="btnFocus1km">聚焦 1 公里核心</button>
+          <button type="button" class="btn-view" id="btnView3km">檢視 3 公里全區</button>
+        </div>
+      </div>
+    </div>
+  </header>
+
+  <!-- 左下角：據點篩選與圖例面板 -->
+  <aside class="legend-panel" id="legendPanel" aria-label="據點篩選與圖例">
+    <div class="legend-header">
+      <span class="legend-title">據點篩選</span>
+      <div class="legend-header-actions">
+        <button type="button" class="btn-show-all is-hidden" id="btnShowAll">顯示全部</button>
+        <button type="button" class="panel-toggle-btn" id="btnToggleLegend" aria-expanded="true" title="收合篩選欄" aria-label="收合篩選欄">
+          <span class="toggle-icon" aria-hidden="true"></span>
+        </button>
+      </div>
+    </div>
+    <div class="panel-collapse-wrap panel-collapse-wrap--bottom">
+      <div class="panel-collapse-inner legend-body">
+        <div class="filter-mode-switch" id="filterModeSwitch" role="tablist" aria-label="篩選模式切換">
+          <span class="mode-switch-thumb" aria-hidden="true"></span>
+          <button type="button" class="mode-switch-btn is-active" id="btnModeCategory" role="tab" aria-selected="true" aria-controls="paneCategory">組織類別</button>
+          <button type="button" class="mode-switch-btn" id="btnModeFunction" role="tab" aria-selected="false" aria-controls="paneFunction">服務功能</button>
+        </div>
+        <div class="filter-stage" id="filterStage">
+          <div class="filter-pane filter-pane--category is-active" id="paneCategory" role="tabpanel" aria-labelledby="btnModeCategory" aria-hidden="false">
+            <div class="legend-list" id="categoryList"></div>
+          </div>
+          <div class="filter-pane filter-pane--function" id="paneFunction" role="tabpanel" aria-labelledby="btnModeFunction" aria-hidden="true">
+            <div class="legend-list is-pill-group" id="functionList" role="radiogroup" aria-label="服務功能單選篩選"></div>
+            <p class="function-guide" id="functionGuide" aria-live="polite"></p>
+          </div>
+        </div>
+        <div class="legend-divider"></div>
+        <div class="legend-refs">
+          <div class="attr-key-collapse" id="legendAttrKey" aria-hidden="true">
+            <div class="attr-key-collapse-inner">
+              <div class="legend-ref-row ref-attr-row" aria-label="圓點屬性色對照">
+                <span class="ref-attr-chip"><span class="ref-attr-dot" style="background: #1E56A0;"></span>公部門</span>
+                <span class="ref-attr-chip"><span class="ref-attr-dot" style="background: #0F766E;"></span>民間組織</span>
+                <span class="ref-attr-chip"><span class="ref-attr-dot" style="background: #C25E00;"></span>宗教</span>
+              </div>
+            </div>
+          </div>
+          <div class="legend-ref-row">
+            <span class="ref-center-dot"></span>
+            <span>艋舺公園（中心點）</span>
+          </div>
+          <div class="legend-ref-row">
+            <span class="ref-dashed-line"></span>
+            <span>1 公里核心虛線</span>
+          </div>
+          <div class="legend-ref-row">
+            <span class="ref-mask-swatch"></span>
+            <span>3 公里聚焦遮罩</span>
+          </div>
+        </div>
+      </div>
+    </div>
+  </aside>
+
+  <!-- 右下角：精簡縮放按鈕與低調資料來源註記 -->
+  <div class="bottom-right-controls">
+    <div class="zoom-group" role="group" aria-label="地圖縮放控制">
+      <button type="button" class="zoom-btn" id="btnZoomIn" title="放大" aria-label="放大">+</button>
+      <button type="button" class="zoom-btn" id="btnZoomOut" title="縮小" aria-label="縮小">−</button>
+    </div>
+    <div class="attribution-note">
+      底圖資料：<a href="https://openfreemap.org/" target="_blank" rel="noopener noreferrer">OpenFreeMap</a> / <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">OpenStreetMap</a>
+    </div>
+  </div>
+
+  <script>
+    // 智慧型手機版（螢幕寬度 <= 640px）於首次繪製前同步預設收合標題欄與篩選欄，避免載入瞬間閃動
+    if (window.matchMedia("(max-width: 640px)").matches) {
+      [
+        ["mastheadPanel", "btnToggleMasthead", "展開標題欄"],
+        ["legendPanel", "btnToggleLegend", "展開篩選欄"]
+      ].forEach(([panelId, btnId, label]) => {
+        const panel = document.getElementById(panelId);
+        const btn = document.getElementById(btnId);
+        if (!panel || !btn) return;
+        panel.classList.add("is-collapsed");
+        btn.setAttribute("aria-expanded", "false");
+        btn.title = label;
+        btn.setAttribute("aria-label", label);
+      });
+    }
+  </script>
+
+  <script type="module">
+    const statusToastEl = document.getElementById("mapStatusToast");
+
+    function showStatus(message) {
+      statusToastEl.textContent = message;
+      statusToastEl.classList.add("is-visible");
+    }
+
+    function hideStatus() {
+      statusToastEl.classList.remove("is-visible");
+    }
+
+    // 載入 MapLibre GL JS v6.22.0（ESM 模式，優先使用 jsDelivr 並提供 unpkg 備援）
+    let maplibregl;
+    try {
+      maplibregl = await import("https://cdn.jsdelivr.net/npm/maplibre-gl@6.22.0/dist/maplibre-gl.mjs");
+    } catch (primaryErr) {
+      try {
+        maplibregl = await import("https://unpkg.com/maplibre-gl@6.22.0/dist/maplibre-gl.mjs");
+      } catch (fallbackErr) {
+        showStatus("地圖核心程式載入失敗，請確認網路連線或稍後重新整理頁面。");
+        throw fallbackErr;
+      }
+    }
+
+    // =========================================================================
+    // 1. 社福組織資料陣列（15 處逐一比對截圖與座標校對完畢，含可複掛多標籤 functions 陣列）
+    // =========================================================================
+    const organizations = [
+      {
+        shortName: "街友專責中心",
+        fullName: "臺北市政府社會局萬華社會福利服務中心（街友專責中心）",
+        category: "gov",
+        functions: ["專業救助"],
+        lat: 25.03734,
+        lng: 121.49749,
+        intro: "臺北市社會局專責萬華街友事務的第一線公部門據點（梧州街36號5樓）。",
+        functionsDesc: "街頭外展訪視、個案輔導、物資統籌、公園改建期間夜間臨時安置",
+        url: "https://dosw.gov.taipei/",
+        mapQuery: "臺北市政府社會局萬華社會福利服務中心 台北市萬華區梧州街36號",
+        labelDir: "top",
+        cardDir: "left"
+      },
+      {
+        shortName: "萬華社福中心",
+        fullName: "臺北市政府社會局萬華社會福利服務中心（本棟）",
+        category: "gov",
+        functions: ["專業救助"],
+        lat: 25.03190,
+        lng: 121.50042,
+        intro: "臺北市社會局萬華區綜合性社福中心（萬大路22號4樓）。",
+        functionsDesc: "急難救助、福利諮詢與轉介、希望好食堂愛心餐食網絡",
+        url: "https://dosw.gov.taipei/",
+        mapQuery: "臺北市政府社會局萬華社會福利服務中心 台北市萬華區萬大路22號",
+        labelDir: "left",
+        cardDir: "left"
+      },
+      {
+        shortName: "中正社福中心",
+        fullName: "台北市政府社會局中正社會福利服務中心",
+        category: "gov",
+        functions: ["專業救助"],
+        lat: 25.03281,
+        lng: 121.50749,
+        intro: "鄰近萬華的公部門社福據點，負責中正區與北車周邊街友資源（延平南路207號6樓）。",
+        functionsDesc: "街友關懷訪視、捐贈物資整合、急難救助與福利轉介",
+        url: "https://dosw.gov.taipei/",
+        mapQuery: "台北市政府社會局中正社會福利服務中心 台北市中正區延平南路207號",
+        labelDir: "right",
+        cardDir: "left"
+      },
+      {
+        shortName: "艋舺龍山寺",
+        fullName: "艋舺龍山寺",
+        category: "religion",
+        functions: ["陪伴與信仰", "生存補給"],
+        lat: 25.037347,
+        lng: 121.499893,
+        intro: "位處艋舺公園正對面的在地核心信仰與公益慈善網絡（廣州街211號）。",
+        functionsDesc: "急難救助、冬令救濟、公益物資捐助與合作發放",
+        url: "https://www.lungshan.org.tw/",
+        mapQuery: "艋舺龍山寺 台北市萬華區廣州街211號",
+        labelDir: "right",
+        cardDir: "right"
+      },
+      {
+        shortName: "艋舺青山宮",
+        fullName: "市定古蹟－艋舺青山宮",
+        category: "religion",
+        functions: ["陪伴與信仰", "生存補給"],
+        lat: 25.039913,
+        lng: 121.49953,
+        intro: "萬華在地傳統廟宇與社區慈善支持節點（貴陽街二段218號）。",
+        functionsDesc: "不定期愛心物資發放、節慶便當與社區弱勢關懷",
+        url: "https://www.mjcsg.org.tw/",
+        mapQuery: "艋舺青山宮 台北市萬華區貴陽街二段218號",
+        labelDir: "left",
+        cardDir: "left"
+      },
+      {
+        shortName: "夢想城鄉",
+        fullName: "社團法人臺灣夢想城鄉營造協會",
+        category: "ngo",
+        functions: ["陪伴與信仰"],
+        lat: 25.03674,
+        lng: 121.50170,
+        intro: "進駐剝皮寮、以藝術與創作陪伴貧窮與無家者的在地組織（廣州街161號）。",
+        functionsDesc: "脆弱畫室藝術創作、木工培力、社區導覽、貧窮議題倡議",
+        url: "https://www.dcba.tw/",
+        mapQuery: "社團法人臺灣夢想城鄉營造協會 台北市萬華區廣州街161號",
+        labelDir: "right",
+        cardDir: "right"
+      },
+      {
+        shortName: "芒草心協會",
+        fullName: "社團法人台灣芒草心慈善協會",
+        category: "ngo",
+        functions: ["專業救助", "就業培力"],
+        lat: 25.031875,
+        lng: 121.50140,
+        intro: "長期深耕萬華、建構無家者自立支持網絡的核心民間組織（艋舺大道120巷38弄12號1樓）。",
+        functionsDesc: "自立支援統籌、居住方案媒合、街遊導覽、無家者議題倡議",
+        url: "https://www.homelesstaiwan.org/",
+        mapQuery: "社團法人台灣芒草心慈善協會 台北市萬華區艋舺大道120巷38弄12號",
+        labelDir: "bottom",
+        cardDir: "right"
+      },
+      {
+        shortName: "香香澡堂",
+        fullName: "香香澡堂",
+        category: "ngo",
+        functions: ["生存補給", "專業救助", "陪伴與信仰"],
+        lat: 25.037185,
+        lng: 121.49690,
+        intro: "由芒草心經營、提供無家者免費且有尊嚴的預約制盥洗空間（廣州街253巷17號1樓）。",
+        functionsDesc: "免費熱水淋浴、日常食品與衣物發放、店員培力、醫療與租屋轉介",
+        url: "https://portaly.cc/PonPonbathhouse",
+        mapQuery: "香香澡堂 台北市萬華區廣州街253巷17號",
+        labelDir: "left",
+        cardDir: "left"
+      },
+      {
+        shortName: "浪人食堂",
+        fullName: "浪人食堂",
+        category: "ngo",
+        functions: ["生存補給", "就業培力", "陪伴與信仰"],
+        lat: 25.03289,
+        lng: 121.50211,
+        intro: "位於萬華巷弄內、對無家者及脆弱處境成人開放的餐食共享空間（艋舺大道120巷14號1樓）。",
+        functionsDesc: "穩定營養餐食與物資發放、彈性工時工作培力、人際陪伴與生活支持",
+        url: "https://wandererslodge.org/",
+        mapQuery: "浪人食堂 台北市萬華區艋舺大道120巷14號",
+        labelDir: "right",
+        cardDir: "right"
+      },
+      {
+        shortName: "人生百味",
+        fullName: "社團法人人生百味文化建構協會",
+        category: "ngo",
+        functions: ["陪伴與信仰"],
+        lat: 25.039985,
+        lng: 121.50008,
+        intro: "透過街頭行動與創新專案連結無家者與社會大眾的倡議組織（貴陽街二段202號2樓）。",
+        functionsDesc: "街頭外展陪伴、百味家屋住宿方案、人生萬事屋、貧窮公民教案與倡議",
+        url: "https://doyouaflavor.tw/",
+        mapQuery: "社團法人人生百味文化建構協會 台北市萬華區貴陽街二段202號",
+        labelDir: "right",
+        cardDir: "right"
+      },
+      {
+        shortName: "人安萬華平安站",
+        fullName: "創世人安基金會 萬華平安站",
+        category: "ngo",
+        functions: ["生存補給"],
+        lat: 25.03457,
+        lng: 121.49863,
+        intro: "專注於寒士與街友基本溫飽支持的民間常設服務站（大理街89號）。",
+        functionsDesc: "平日免費餐食發放、防飢防寒物資、急難關懷服務",
+        url: "https://homeless.org.tw/",
+        mapQuery: "創世人安基金會 萬華平安站 台北市萬華區大理街89號",
+        labelDir: "left",
+        cardDir: "left"
+      },
+      {
+        shortName: "台北仁濟院",
+        fullName: "財團法人台灣省私立台北仁濟院",
+        category: "ngo",
+        functions: ["專業救助", "生存補給"],
+        lat: 25.03664,
+        lng: 121.49815,
+        intro: "清代延續至今、緊鄰艋舺公園的百年在地慈善與救助機構（廣州街200號）。",
+        functionsDesc: "急難救助、每季食物包發放、弱勢經濟補助、附設仁濟醫院就醫優惠",
+        url: "https://www.tjci.org.tw/",
+        mapQuery: "財團法人台灣省私立台北仁濟院 台北市萬華區廣州街200號",
+        labelDir: "bottom",
+        cardDir: "left"
+      },
+      {
+        shortName: "南機場食物銀行",
+        fullName: "臻佶祥南機場幸福食物銀行",
+        category: "ngo",
+        functions: ["生存補給"],
+        lat: 25.02972175863818,
+        lng: 121.5051110005144,
+        intro: "串聯惜食資源、照顧萬華與南機場經濟弱勢者的社區食物銀行（中華路二段301巷12號1樓）。",
+        functionsDesc: "惜食與生活物資兌換、弱勢共餐與餐食支持、社區互助網絡",
+        url: "https://www.facebook.com/Nanjichangfoodbank/",
+        mapQuery: "臻佶祥南機場幸福食物銀行 台北市中正區中華路二段301巷12號",
+        labelDir: "left",
+        cardDir: "left"
+      },
+      {
+        shortName: "友洗社創",
+        fullName: "友洗社創（YoWash）",
+        category: "ngo",
+        functions: ["就業培力"],
+        lat: 25.030354,
+        lng: 121.50626,
+        intro: "由工人作家林立青創辦，帶領無家者操作高壓清洗機潔淨校園與公共場域，以專業勞動洗去汙名（西藏路37之1號）。",
+        functionsDesc: "高壓清洗與特殊清潔工作培力、彈性勞動自立支援、社會溝通與議題倡議",
+        url: "https://yowash.tw/",
+        mapQuery: "友洗社創 台北市中正區西藏路37號",
+        labelDir: "right",
+        cardDir: "left"
+      },
+      {
+        shortName: "心手村培力中心",
+        fullName: "心手村培力中心",
+        category: "ngo",
+        functions: ["就業培力", "生存補給", "專業救助"],
+        lat: 25.028145,
+        lng: 121.50663,
+        intro: "芒草心設立於南機場的無家者生活技能與職場過渡培力基地（中華路二段315巷10號，位於1公里外圍）。",
+        functionsDesc: "生活技能課程、廚房備餐培力、支援澡堂與浪人食堂餐盒",
+        url: "https://www.homelesstaiwan.org/blog/categories/newbiezone",
+        mapQuery: "心手村 培力中心 台北市中正區中華路二段315巷10號",
+        labelDir: "right",
+        cardDir: "left",
+        outside1km: true
+      }
+    ];
+
+    // =========================================================================
+    // 2. 組織類別、服務功能選項與中心點常數
+    // =========================================================================
+    const CENTER_LNG = 121.49986;
+    const CENTER_LAT = 25.03582;
+
+    const CATEGORY_META = {
+      gov: {
+        label: "公部門（社福中心）",
+        color: "#1E56A0",
+        bg: "#EBF2FA",
+        halo: "rgba(30, 86, 160, 0.28)"
+      },
+      ngo: {
+        label: "民間組織（NGO）",
+        color: "#0F766E",
+        bg: "#E8F5F3",
+        halo: "rgba(15, 118, 110, 0.28)"
+      },
+      religion: {
+        label: "宗教慈善機構",
+        color: "#C25E00",
+        bg: "#FDF2E6",
+        halo: "rgba(194, 94, 0, 0.28)"
+      }
+    };
+
+    // 服務功能單選膠囊選項與對應導讀（不改變地圖圓點既有組織三色）
+    const FUNCTION_OPTIONS = [
+      {
+        key: "全部",
+        label: "全部",
+        guide: "呈現艋舺公園周邊 15 個公私與宗教社福據點的完整支持網絡。"
+      },
+      {
+        key: "生存補給",
+        label: "生存補給",
+        guide: "提供熱食、物資與盥洗，多集中在公園步行 5 分鐘核心圈內。"
+      },
+      {
+        key: "專業救助",
+        label: "專業救助",
+        guide: "包含社工外展、急難救助、就醫協助與安置轉介窗口。"
+      },
+      {
+        key: "就業培力",
+        label: "就業培力",
+        guide: "透過職務再設計與技能培訓協助重返職場，分布向外圍社區擴散。"
+      },
+      {
+        key: "陪伴與信仰",
+        label: "陪伴與信仰",
+        guide: "以藝術、倡議、共餐與宮廟信仰修復人際關係與心靈歸屬。"
+      }
+    ];
+
+    // 篩選模式狀態（category：組織類別複選；function：服務功能單選）
+    let filterMode = "category";
+    const activeCategories = new Set(Object.keys(CATEGORY_META));
+    let selectedFunction = "全部";
+
+    // =========================================================================
+    // 3. 同心圓（1 公里核心虛線 & 3 公里聚焦遮罩）幾何座標產生函式
+    // =========================================================================
+    function createCircleRing(centerLng, centerLat, radiusMeters, steps = 128) {
+      const coords = [];
+      const latFactor = 111320;
+      const lngFactor = 111320 * Math.cos((centerLat * Math.PI) / 180);
+      for (let i = 0; i <= steps; i++) {
+        const theta = (i / steps) * 2 * Math.PI;
+        const dx = radiusMeters * Math.cos(theta);
+        const dy = radiusMeters * Math.sin(theta);
+        coords.push([centerLng + dx / lngFactor, centerLat + dy / latFactor]);
+      }
+      return coords;
+    }
+
+    function getCircleBounds(centerLng, centerLat, radiusMeters) {
+      const latDelta = radiusMeters / 111320;
+      const lngDelta = radiusMeters / (111320 * Math.cos((centerLat * Math.PI) / 180));
+      return [
+        [centerLng - lngDelta, centerLat - latDelta],
+        [centerLng + lngDelta, centerLat + latDelta]
+      ];
+    }
+
+    const ring1kmCoords = createCircleRing(CENTER_LNG, CENTER_LAT, 1000, 128);
+    const ring3kmCoords = createCircleRing(CENTER_LNG, CENTER_LAT, 3000, 144);
+    const ring3kmHole = [...ring3kmCoords].reverse();
+
+    const circle1kmGeoJSON = {
+      type: "Feature",
+      geometry: { type: "LineString", coordinates: ring1kmCoords }
+    };
+
+    const circle3kmLineGeoJSON = {
+      type: "Feature",
+      geometry: { type: "LineString", coordinates: ring3kmCoords }
+    };
+
+    // 3 公里半透明聚焦遮罩（世界外框挖空 3 公里內環）
+    const mask3kmGeoJSON = {
+      type: "Feature",
+      geometry: {
+        type: "Polygon",
+        coordinates: [
+          [
+            [-180, -85],
+            [180, -85],
+            [180, 85],
+            [-180, 85],
+            [-180, -85]
+          ],
+          ring3kmHole
+        ]
+      }
+    };
+
+    // =========================================================================
+    // 4. 放大特寫道路與巷弄路名自動吸附設定（平行道路中心線顯示）
+    // =========================================================================
+    const alleyLabelSpecs = [
+      {
+        name: "廣州街253巷",
+        anchor: [121.49682, 25.03725],
+        expectedAngleDeg: 93,
+        halfLengthMeters: 38,
+        maxSearchMeters: 28,
+        snapped: false
+      },
+      {
+        name: "艋舺大道120巷",
+        anchor: [121.50221, 25.03272],
+        expectedAngleDeg: 82,
+        halfLengthMeters: 50,
+        maxSearchMeters: 24,
+        snapped: false
+      },
+      {
+        name: "艋舺大道120巷38弄",
+        anchor: [121.50120, 25.03175],
+        expectedAngleDeg: 14,
+        halfLengthMeters: 48,
+        maxSearchMeters: 28,
+        snapped: false
+      },
+      {
+        name: "中華路二段301巷",
+        anchor: [121.50502, 25.02975],
+        expectedAngleDeg: 41,
+        halfLengthMeters: 42,
+        maxSearchMeters: 25,
+        snapped: false
+      },
+      {
+        name: "中華路二段315巷",
+        anchor: [121.50675, 25.02832],
+        expectedAngleDeg: 41,
+        halfLengthMeters: 44,
+        maxSearchMeters: 30,
+        snapped: false
+      },
+      {
+        name: "萬大路",
+        anchor: [121.50062, 25.03195],
+        expectedAngleDeg: 92,
+        halfLengthMeters: 45,
+        maxSearchMeters: 26,
+        snapped: false
+      },
+      {
+        name: "廣州街",
+        anchor: [121.49815, 25.03674],
+        expectedAngleDeg: 177,
+        halfLengthMeters: 45,
+        maxSearchMeters: 26,
+        snapped: false
+      },
+      {
+        name: "梧州街",
+        anchor: [121.49760, 25.03725],
+        expectedAngleDeg: 86,
+        halfLengthMeters: 42,
+        maxSearchMeters: 26,
+        snapped: false
+      },
+      {
+        name: "大理街",
+        anchor: [121.49860, 25.03445],
+        expectedAngleDeg: 178,
+        halfLengthMeters: 45,
+        maxSearchMeters: 26,
+        snapped: false
+      },
+      {
+        name: "延平南路",
+        anchor: [121.50735, 25.03292],
+        expectedAngleDeg: 94,
+        halfLengthMeters: 45,
+        maxSearchMeters: 26,
+        snapped: false
+      },
+      {
+        name: "西藏路",
+        anchor: [121.50635, 25.03055],
+        expectedAngleDeg: 14,
+        halfLengthMeters: 48,
+        maxSearchMeters: 28,
+        snapped: false
+      }
+    ];
+
+    // 依中心點與道路方向角建立貼齊道路的短線段
+    function buildRoadLabelSegment(center, angleDeg, halfLengthMeters) {
+      const [lng, lat] = center;
+      const latFactor = 111320;
+      const lngFactor = 111320 * Math.cos((lat * Math.PI) / 180);
+      const rad = (angleDeg * Math.PI) / 180;
+      const dx = Math.cos(rad) * halfLengthMeters;
+      const dy = Math.sin(rad) * halfLengthMeters;
+      return [
+        [lng - dx / lngFactor, lat - dy / latFactor],
+        [lng + dx / lngFactor, lat + dy / latFactor]
+      ];
+    }
+
+    function buildAlleyLabelGeoJSON() {
+      return {
+        type: "FeatureCollection",
+        features: alleyLabelSpecs.map((spec) => ({
+          type: "Feature",
+          properties: { name: spec.name },
+          geometry: {
+            type: "LineString",
+            coordinates: spec.snappedCoords || buildRoadLabelSegment(
+              spec.anchor,
+              spec.expectedAngleDeg,
+              spec.halfLengthMeters
+            )
+          }
+        }))
+      };
+    }
+
+    // 兩條無向線段之間的角度夾角（0° ~ 90°）
+    function angleDiffUndirected(degA, degB) {
+      const diff = Math.abs((((degA - degB) % 180) + 180) % 180);
+      return diff > 90 ? 180 - diff : diff;
+    }
+
+    // 查詢實際向量道路圖層，把路名線段吸附到最近且方向相符的道路中心線上
+    function snapAlleyLabelsToRoadGeometry() {
+      if (map.getZoom() < 15.2) return;
+      const source = map.getSource("custom-alley-labels");
+      if (!source) return;
+
+      const roadLayers = ["road-service-fill", "road-residential-fill", "road-tertiary-fill", "road-major-fill"]
+        .filter((id) => map.getLayer(id));
+      if (!roadLayers.length) return;
+
+      let updated = false;
+      const latFactor = 111320;
+
+      alleyLabelSpecs.forEach((spec) => {
+        if (spec.snapped) return;
+        const [aLng, aLat] = spec.anchor;
+        const lngFactor = 111320 * Math.cos((aLat * Math.PI) / 180);
+        const pt = map.project([aLng, aLat]);
+
+        // 僅對目前視窗內的錨點進行吸附查詢
+        const canvas = map.getCanvas();
+        const cw = canvas.clientWidth;
+        const ch = canvas.clientHeight;
+        if (pt.x < -80 || pt.x > cw + 80 || pt.y < -80 || pt.y > ch + 80) return;
+
+        const bbox = [
+          [pt.x - 42, pt.y - 42],
+          [pt.x + 42, pt.y + 42]
+        ];
+        const features = map.queryRenderedFeatures(bbox, { layers: roadLayers });
+        if (!features.length) return;
+
+        let bestScore = Infinity;
+        let bestCenter = null;
+        let bestAngle = null;
+
+        features.forEach((f) => {
+          const geom = f.geometry;
+          if (!geom) return;
+          const lines = geom.type === "LineString"
+            ? [geom.coordinates]
+            : geom.type === "MultiLineString"
+              ? geom.coordinates
+              : [];
+
+          lines.forEach((line) => {
+            for (let i = 0; i < line.length - 1; i++) {
+              const p1 = line[i];
+              const p2 = line[i + 1];
+              const x1 = (p1[0] - aLng) * lngFactor;
+              const y1 = (p1[1] - aLat) * latFactor;
+              const x2 = (p2[0] - aLng) * lngFactor;
+              const y2 = (p2[1] - aLat) * latFactor;
+              const vx = x2 - x1;
+              const vy = y2 - y1;
+              const lenSq = vx * vx + vy * vy;
+              if (lenSq < 9) continue; // 忽略過短轉角線段
+
+              const segAngle = (Math.atan2(vy, vx) * 180) / Math.PI;
+              const angDiff = angleDiffUndirected(segAngle, spec.expectedAngleDeg);
+              if (angDiff > 28) continue;
+
+              const t = Math.max(0, Math.min(1, (-x1 * vx - y1 * vy) / lenSq));
+              const projX = x1 + t * vx;
+              const projY = y1 + t * vy;
+              const dist = Math.hypot(projX, projY);
+              if (dist > spec.maxSearchMeters) continue;
+
+              const score = dist + angDiff * 0.4;
+              if (score < bestScore) {
+                bestScore = score;
+                bestCenter = [aLng + projX / lngFactor, aLat + projY / latFactor];
+                bestAngle = segAngle;
+              }
+            }
+          });
+        });
+
+        if (bestCenter && bestAngle !== null) {
+          spec.snappedCoords = buildRoadLabelSegment(bestCenter, bestAngle, spec.halfLengthMeters);
+          spec.snapped = true;
+          updated = true;
+        }
+      });
+
+      if (updated) {
+        source.setData(buildAlleyLabelGeoJSON());
+      }
+
+      if (alleyLabelSpecs.every((s) => s.snapped)) {
+        map.off("idle", snapAlleyLabelsToRoadGeometry);
+      }
+    }
+
+    // =========================================================================
+    // 5. 自訂暖米白報紙風向量底圖樣式（OpenFreeMap 免金鑰向量圖磚）
+    // =========================================================================
+    const newspaperVectorStyle = {
+      version: 8,
+      name: "Bangka Newspaper Light",
+      sources: {
+        openmaptiles: {
+          type: "vector",
+          url: "https://tiles.openfreemap.org/planet"
+        },
+        "custom-alley-labels": {
+          type: "geojson",
+          data: buildAlleyLabelGeoJSON()
+        },
+        "circle-1km": {
+          type: "geojson",
+          data: circle1kmGeoJSON
+        },
+        "circle-3km-line": {
+          type: "geojson",
+          data: circle3kmLineGeoJSON
+        },
+        "mask-3km": {
+          type: "geojson",
+          data: mask3kmGeoJSON
+        }
+      },
+      glyphs: "https://tiles.openfreemap.org/fonts/{fontstack}/{range}.pbf",
+      layers: [
+        // 暖米白紙質背景
+        {
+          id: "background",
+          type: "background",
+          paint: { "background-color": "#F4EFE6" }
+        },
+        // 公園綠地（低飽和溫潤鼠尾草灰綠）
+        {
+          id: "landcover-park",
+          type: "fill",
+          source: "openmaptiles",
+          "source-layer": "park",
+          paint: { "fill-color": "#E5E6D6", "fill-opacity": 0.85 }
+        },
+        {
+          id: "landuse-grass",
+          type: "fill",
+          source: "openmaptiles",
+          "source-layer": "landcover",
+          filter: ["in", "class", "grass", "wood", "park"],
+          paint: { "fill-color": "#E6E7D8", "fill-opacity": 0.65 }
+        },
+        // 淡水河與水體（低飽和淡灰藍）
+        {
+          id: "water",
+          type: "fill",
+          source: "openmaptiles",
+          "source-layer": "water",
+          paint: { "fill-color": "#D4DEE1" }
+        },
+        // 建築物底塊（柔和淡卡其色，不搶視覺）
+        {
+          id: "building",
+          type: "fill",
+          source: "openmaptiles",
+          "source-layer": "building",
+          minzoom: 13.5,
+          paint: {
+            "fill-color": "#E8DFD1",
+            "fill-outline-color": "#DDD3C2",
+            "fill-opacity": ["interpolate", ["linear"], ["zoom"], 13.5, 0.25, 15.5, 0.72]
+          }
+        },
+        // 巷弄與服務道路
+        {
+          id: "road-service-fill",
+          type: "line",
+          source: "openmaptiles",
+          "source-layer": "transportation",
+          minzoom: 14,
+          filter: ["in", "class", "service", "track", "path"],
+          layout: { "line-cap": "round", "line-join": "round" },
+          paint: {
+            "line-color": "#E7DFD2",
+            "line-width": ["interpolate", ["linear"], ["zoom"], 14, 0.8, 17, 3.2]
+          }
+        },
+        // 社區道路外框與填色
+        {
+          id: "road-residential-casing",
+          type: "line",
+          source: "openmaptiles",
+          "source-layer": "transportation",
+          minzoom: 13,
+          filter: ["in", "class", "minor", "residential"],
+          layout: { "line-cap": "round", "line-join": "round" },
+          paint: {
+            "line-color": "#DDD4C4",
+            "line-width": ["interpolate", ["linear"], ["zoom"], 13, 1.5, 16, 6.2, 18, 12]
+          }
+        },
+        {
+          id: "road-residential-fill",
+          type: "line",
+          source: "openmaptiles",
+          "source-layer": "transportation",
+          minzoom: 13,
+          filter: ["in", "class", "minor", "residential"],
+          layout: { "line-cap": "round", "line-join": "round" },
+          paint: {
+            "line-color": "#FBF8F1",
+            "line-width": ["interpolate", ["linear"], ["zoom"], 13, 0.8, 16, 4.4, 18, 9.5]
+          }
+        },
+        // 次要幹道
+        {
+          id: "road-tertiary-casing",
+          type: "line",
+          source: "openmaptiles",
+          "source-layer": "transportation",
+          filter: ["in", "class", "tertiary", "secondary"],
+          layout: { "line-cap": "round", "line-join": "round" },
+          paint: {
+            "line-color": "#D4C9B7",
+            "line-width": ["interpolate", ["linear"], ["zoom"], 12, 2, 15, 7, 17, 13]
+          }
+        },
+        {
+          id: "road-tertiary-fill",
+          type: "line",
+          source: "openmaptiles",
+          "source-layer": "transportation",
+          filter: ["in", "class", "tertiary", "secondary"],
+          layout: { "line-cap": "round", "line-join": "round" },
+          paint: {
+            "line-color": "#FFFDF8",
+            "line-width": ["interpolate", ["linear"], ["zoom"], 12, 1.2, 15, 5.2, 17, 10.5]
+          }
+        },
+        // 主要幹道與快速道路
+        {
+          id: "road-major-casing",
+          type: "line",
+          source: "openmaptiles",
+          "source-layer": "transportation",
+          filter: ["in", "class", "primary", "trunk", "motorway"],
+          layout: { "line-cap": "round", "line-join": "round" },
+          paint: {
+            "line-color": "#C7BA9F",
+            "line-width": ["interpolate", ["linear"], ["zoom"], 11, 2.5, 14, 7.5, 17, 16]
+          }
+        },
+        {
+          id: "road-major-fill",
+          type: "line",
+          source: "openmaptiles",
+          "source-layer": "transportation",
+          filter: ["in", "class", "primary", "trunk", "motorway"],
+          layout: { "line-cap": "round", "line-join": "round" },
+          paint: {
+            "line-color": "#FFFFFF",
+            "line-width": ["interpolate", ["linear"], ["zoom"], 11, 1.5, 14, 5.6, 17, 13.5]
+          }
+        },
+        // 水系名稱（如淡水河）
+        {
+          id: "water-name-label",
+          type: "symbol",
+          source: "openmaptiles",
+          "source-layer": "water_name",
+          minzoom: 12,
+          layout: {
+            "text-field": ["coalesce", ["get", "name:zh-Hant"], ["get", "name:zh"], ["get", "name"]],
+            "text-font": ["Noto Sans Regular"],
+            "text-size": ["interpolate", ["linear"], ["zoom"], 12, 11.5, 15, 13],
+            "text-letter-spacing": 0.12
+          },
+          paint: {
+            "text-color": "#647B84",
+            "text-halo-color": "#F4EFE6",
+            "text-halo-width": 1.6,
+            "text-halo-blur": 0
+          }
+        },
+        // 主要道路名稱（總覽倍率）
+        {
+          id: "road-label-major",
+          type: "symbol",
+          source: "openmaptiles",
+          "source-layer": "transportation_name",
+          minzoom: 12.5,
+          maxzoom: 16.2,
+          filter: ["in", "class", "primary", "secondary", "trunk", "motorway"],
+          layout: {
+            "symbol-placement": "line",
+            "symbol-spacing": 240,
+            "text-field": ["coalesce", ["get", "name:zh-Hant"], ["get", "name:zh"], ["get", "name"]],
+            "text-font": ["Noto Sans Regular"],
+            "text-size": ["interpolate", ["linear"], ["zoom"], 12.5, 11.5, 15, 13, 16.2, 13.5],
+            "text-rotation-alignment": "map",
+            "text-pitch-alignment": "viewport"
+          },
+          paint: {
+            "text-color": "#4E473F",
+            "text-halo-color": "#FFFDF8",
+            "text-halo-width": 2,
+            "text-halo-blur": 0
+          }
+        },
+        // 主要道路名稱（放大特寫倍率：提高重複頻率，確保放大後隨時可見確切路名）
+        {
+          id: "road-label-major-detail",
+          type: "symbol",
+          source: "openmaptiles",
+          "source-layer": "transportation_name",
+          minzoom: 16.2,
+          filter: ["in", "class", "primary", "secondary", "trunk", "motorway"],
+          layout: {
+            "symbol-placement": "line",
+            "symbol-spacing": 125,
+            "text-field": ["coalesce", ["get", "name:zh-Hant"], ["get", "name:zh"], ["get", "name"]],
+            "text-font": ["Noto Sans Regular"],
+            "text-size": 13.5,
+            "text-rotation-alignment": "map",
+            "text-pitch-alignment": "viewport"
+          },
+          paint: {
+            "text-color": "#443D36",
+            "text-halo-color": "#FFFDF8",
+            "text-halo-width": 2.2,
+            "text-halo-blur": 0
+          }
+        },
+        // 次要與社區街道名稱（總覽倍率）
+        {
+          id: "road-label-minor",
+          type: "symbol",
+          source: "openmaptiles",
+          "source-layer": "transportation_name",
+          minzoom: 14.5,
+          maxzoom: 16.2,
+          filter: ["in", "class", "tertiary", "minor", "residential"],
+          layout: {
+            "symbol-placement": "line",
+            "symbol-spacing": 200,
+            "text-field": ["coalesce", ["get", "name:zh-Hant"], ["get", "name:zh"], ["get", "name"]],
+            "text-font": ["Noto Sans Regular"],
+            "text-size": ["interpolate", ["linear"], ["zoom"], 14.5, 11, 16.2, 12.5],
+            "text-rotation-alignment": "map"
+          },
+          paint: {
+            "text-color": "#5C544B",
+            "text-halo-color": "#FFFDF8",
+            "text-halo-width": 1.8,
+            "text-halo-blur": 0
+          }
+        },
+        // 次要與社區街道名稱（放大特寫倍率：密集沿路顯示）
+        {
+          id: "road-label-minor-detail",
+          type: "symbol",
+          source: "openmaptiles",
+          "source-layer": "transportation_name",
+          minzoom: 16.2,
+          filter: ["in", "class", "tertiary", "minor", "residential"],
+          layout: {
+            "symbol-placement": "line",
+            "symbol-spacing": 110,
+            "text-field": ["coalesce", ["get", "name:zh-Hant"], ["get", "name:zh"], ["get", "name"]],
+            "text-font": ["Noto Sans Regular"],
+            "text-size": 12.5,
+            "text-rotation-alignment": "map"
+          },
+          paint: {
+            "text-color": "#524B42",
+            "text-halo-color": "#FFFDF8",
+            "text-halo-width": 2,
+            "text-halo-blur": 0
+          }
+        },
+        // 細巷名稱（放大至 zoom 15.5 以上時自動淡入）
+        {
+          id: "road-label-alley",
+          type: "symbol",
+          source: "openmaptiles",
+          "source-layer": "transportation_name",
+          minzoom: 15.5,
+          filter: ["in", "class", "service", "track", "path"],
+          layout: {
+            "symbol-placement": "line",
+            "symbol-spacing": 120,
+            "text-field": ["coalesce", ["get", "name:zh-Hant"], ["get", "name:zh"], ["get", "name"]],
+            "text-font": ["Noto Sans Regular"],
+            "text-size": ["interpolate", ["linear"], ["zoom"], 15.5, 11, 17, 12],
+            "text-rotation-alignment": "map"
+          },
+          paint: {
+            "text-color": "#645C52",
+            "text-halo-color": "#FFFDF8",
+            "text-halo-width": 1.8,
+            "text-halo-blur": 0,
+            "text-opacity": ["interpolate", ["linear"], ["zoom"], 15.5, 0, 16.1, 1]
+          }
+        },
+        // 補強據點周邊短巷與主街特寫路名（放大至 zoom 15.6 以上平行貼齊道路中心線）
+        {
+          id: "custom-alley-label-layer",
+          type: "symbol",
+          source: "custom-alley-labels",
+          minzoom: 15.6,
+          layout: {
+            "symbol-placement": "line",
+            "symbol-spacing": 120,
+            "text-field": ["get", "name"],
+            "text-font": ["Noto Sans Regular"],
+            "text-size": ["interpolate", ["linear"], ["zoom"], 15.6, 11, 17, 12],
+            "text-rotation-alignment": "map",
+            "text-keep-upright": true,
+            "text-allow-overlap": false
+          },
+          paint: {
+            "text-color": "#575047",
+            "text-halo-color": "#FFFDF8",
+            "text-halo-width": 2,
+            "text-halo-blur": 0,
+            "text-opacity": ["interpolate", ["linear"], ["zoom"], 15.6, 0, 16.2, 1]
+          }
+        },
+        // 放大特寫公共地標參考（僅顯示捷運站、公園、學校、醫院，避免商業店家干擾）
+        {
+          id: "poi-public-label",
+          type: "symbol",
+          source: "openmaptiles",
+          "source-layer": "poi",
+          minzoom: 16.0,
+          filter: ["in", "class", "railway", "park", "school", "college", "hospital"],
+          layout: {
+            "text-field": ["coalesce", ["get", "name:zh-Hant"], ["get", "name:zh"], ["get", "name"]],
+            "text-font": ["Noto Sans Regular"],
+            "text-size": 11,
+            "text-max-width": 8,
+            "text-padding": 4,
+            "text-optional": true
+          },
+          paint: {
+            "text-color": "#7B7266",
+            "text-halo-color": "#FFFDF8",
+            "text-halo-width": 1.6,
+            "text-halo-blur": 0,
+            "text-opacity": ["interpolate", ["linear"], ["zoom"], 16.0, 0, 16.5, 0.85]
+          }
+        },
+        // 3 公里以外半透明聚焦遮罩
+        {
+          id: "mask-3km-fill",
+          type: "fill",
+          source: "mask-3km",
+          paint: {
+            "fill-color": "#2E2822",
+            "fill-opacity": 0.34
+          }
+        },
+        // 3 公里邊界細線
+        {
+          id: "circle-3km-stroke",
+          type: "line",
+          source: "circle-3km-line",
+          paint: {
+            "line-color": "#786F63",
+            "line-width": 1.5,
+            "line-opacity": 0.85
+          }
+        },
+        // 1 公里核心範圍暖磚紅虛線
+        {
+          id: "circle-1km-stroke",
+          type: "line",
+          source: "circle-1km",
+          paint: {
+            "line-color": "#A65A3A",
+            "line-width": 2,
+            "line-dasharray": [4, 3],
+            "line-opacity": 0.9
+          }
+        }
+      ]
+    };
+
+    // =========================================================================
+    // 6. 初始化 MapLibre 地圖實例（高解析度渲染，確保全倍率路名字體清晰）
+    // =========================================================================
+    const maxPanBounds = getCircleBounds(CENTER_LNG, CENTER_LAT, 3600);
+
+    const map = new maplibregl.Map({
+      container: "map",
+      style: newspaperVectorStyle,
+      center: [CENTER_LNG, CENTER_LAT],
+      zoom: 14.3,
+      minZoom: 12.3,
+      maxZoom: 18.2,
+      pixelRatio: Math.max(window.devicePixelRatio || 1, 2),
+      maxBounds: maxPanBounds,
+      attributionControl: false,
+      pitchWithRotate: false,
+      dragRotate: false
+    });
+
+    map.touchZoomRotate.disableRotation();
+
+    map.on("error", (e) => {
+      if (e && e.error && !map.isStyleLoaded()) {
+        showStatus("部分底圖圖磚載入較慢，請確認網路連線是否正常。");
+      }
+    });
+
+    map.on("load", () => {
+      hideStatus();
+      snapAlleyLabelsToRoadGeometry();
+    });
+
+    map.on("idle", snapAlleyLabelsToRoadGeometry);
+
+    // =========================================================================
+    // 7. 圓圈文字標籤與艋舺公園中心點標記（永遠保持高亮作為空間基準）
+    // =========================================================================
+    const label1kmEl = document.createElement("div");
+    label1kmEl.className = "ring-label ring-label-1km";
+    label1kmEl.textContent = "半徑 1 公里核心圈";
+    new maplibregl.Marker({ element: label1kmEl, anchor: "center", subpixelPositioning: false })
+      .setLngLat([CENTER_LNG, CENTER_LAT + 1000 / 111320])
+      .addTo(map);
+
+    const label3kmEl = document.createElement("div");
+    label3kmEl.className = "ring-label ring-label-3km";
+    label3kmEl.textContent = "半徑 3 公里探索範圍";
+    new maplibregl.Marker({ element: label3kmEl, anchor: "center", subpixelPositioning: false })
+      .setLngLat([CENTER_LNG, CENTER_LAT + 3000 / 111320])
+      .addTo(map);
+
+    const centerEl = document.createElement("div");
+    centerEl.className = "center-marker";
+    centerEl.innerHTML = `
+      <span class="center-ring"></span>
+      <span class="center-core"></span>
+      <span class="center-tag">艋舺公園（中心點）</span>
+    `;
+    new maplibregl.Marker({ element: centerEl, anchor: "center", subpixelPositioning: false })
+      .setLngLat([CENTER_LNG, CENTER_LAT])
+      .addTo(map);
+
+    // =========================================================================
+    // 8. 獨立頂層浮動資訊卡片與 15 處社福組織標記點
+    // =========================================================================
+    const floatingCardEl = document.getElementById("floatingOrgCard");
+    const markerEntries = [];
+    const supportsHover = window.matchMedia("(hover: hover) and (pointer: fine)").matches;
+    let openEntry = null;
+    let lockedEntry = null;
+
+    function buildCardMarkup(org, meta) {
+      const outsideBadge = org.outside1km
+        ? `<span class="badge-outside">1公里外圍</span>`
+        : "";
+      const googleMapsUrl = `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(org.mapQuery || org.fullName)}`;
+      return `
+        <div class="card-inner">
+          <div class="card-topbar"></div>
+          <div class="card-body">
+            <div class="card-meta">
+              <span class="badge-category">${meta.label}</span>
+              ${outsideBadge}
+            </div>
+            <h3 class="card-title">${org.fullName}</h3>
+            <p class="card-desc">${org.intro}</p>
+            <div class="card-functions-box">
+              <div class="card-functions-label">主要功能與用途</div>
+              <div class="card-functions-text">${org.functionsDesc}</div>
+            </div>
+            <div class="card-actions">
+              <a class="card-link-btn" href="${org.url}" target="_blank" rel="noopener noreferrer">
+                前往官方網站 ↗
+              </a>
+              <a class="card-map-btn" href="${googleMapsUrl}" target="_blank" rel="noopener noreferrer">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z"></path>
+                  <circle cx="12" cy="10" r="3"></circle>
+                </svg>
+                <span>顯示 Google Maps 位置 ↗</span>
+              </a>
+            </div>
+          </div>
+        </div>
+      `;
+    }
+
+    // 精確計算浮動卡片的純整數像素位置（避免視窗邊界裁切並杜絕半像素字體模糊）
+    function positionFloatingCard(entry) {
+      if (!entry) return;
+      const point = map.project([entry.org.lng, entry.org.lat]);
+      const vw = window.innerWidth;
+      const vh = window.innerHeight;
+      const margin = 12;
+      const gap = 16;
+      const cardW = floatingCardEl.offsetWidth || 228;
+      const cardH = floatingCardEl.offsetHeight || 268;
+
+      // 依預設方向決定卡片展開側，若靠近視窗邊緣則自動翻轉至另一側
+      let dir = entry.org.cardDir || "right";
+      if (dir === "left" && point.x - gap - cardW < margin && point.x + gap + cardW <= vw - margin) {
+        dir = "right";
+      } else if (dir === "right" && point.x + gap + cardW > vw - margin && point.x - gap - cardW >= margin) {
+        dir = "left";
+      }
+
+      floatingCardEl.classList.toggle("open-left", dir === "left");
+      floatingCardEl.classList.toggle("open-right", dir === "right");
+
+      const rawLeft = dir === "left" ? point.x - gap - cardW : point.x + gap;
+      const clampedLeft = Math.round(Math.max(margin, Math.min(vw - cardW - margin, rawLeft)));
+      const rawTop = point.y - cardH / 2;
+      const clampedTop = Math.round(Math.max(margin, Math.min(vh - cardH - margin, rawTop)));
+
+      floatingCardEl.style.left = `${clampedLeft}px`;
+      floatingCardEl.style.top = `${clampedTop}px`;
+    }
+
+    function openCard(entry, lock = false) {
+      if (entry.closeTimer) {
+        clearTimeout(entry.closeTimer);
+        entry.closeTimer = null;
+      }
+
+      if (openEntry && openEntry !== entry) {
+        if (openEntry.closeTimer) {
+          clearTimeout(openEntry.closeTimer);
+          openEntry.closeTimer = null;
+        }
+        openEntry.rootEl.classList.remove("is-open", "is-locked");
+      }
+
+      const isSameEntry = openEntry === entry;
+      openEntry = entry;
+      entry.rootEl.classList.add("is-open");
+
+      if (lock) {
+        lockedEntry = entry;
+        entry.rootEl.classList.add("is-locked");
+      } else if (lockedEntry && lockedEntry !== entry) {
+        lockedEntry.rootEl.classList.remove("is-locked");
+        lockedEntry = null;
+      }
+
+      if (!isSameEntry) {
+        const meta = CATEGORY_META[entry.org.category];
+        floatingCardEl.style.setProperty("--marker-color", meta.color);
+        floatingCardEl.style.setProperty("--marker-bg", meta.bg);
+        floatingCardEl.innerHTML = buildCardMarkup(entry.org, meta);
+      }
+
+      positionFloatingCard(entry);
+      floatingCardEl.classList.add("is-open");
+      floatingCardEl.setAttribute("aria-hidden", "false");
+    }
+
+    function closeCard(entry) {
+      if (!entry || openEntry !== entry) return;
+      if (entry.closeTimer) {
+        clearTimeout(entry.closeTimer);
+        entry.closeTimer = null;
+      }
+      entry.rootEl.classList.remove("is-open", "is-locked");
+      floatingCardEl.classList.remove("is-open");
+      floatingCardEl.setAttribute("aria-hidden", "true");
+      openEntry = null;
+      if (lockedEntry === entry) lockedEntry = null;
+    }
+
+    function scheduleClose(entry) {
+      if (lockedEntry === entry) return;
+      if (entry.closeTimer) clearTimeout(entry.closeTimer);
+      entry.closeTimer = setTimeout(() => {
+        if (lockedEntry === entry || openEntry !== entry) return;
+        // 雙重確認游標未停留在標記或浮動卡片上，杜絕任何閃爍現象
+        if (entry.triggerEl.matches(":hover") || floatingCardEl.matches(":hover")) return;
+        closeCard(entry);
+      }, 200);
+    }
+
+    // 滑鼠移入卡片本身時保持開啟，移出後延遲關閉
+    if (supportsHover) {
+      floatingCardEl.addEventListener("mouseenter", () => {
+        if (openEntry && openEntry.closeTimer) {
+          clearTimeout(openEntry.closeTimer);
+          openEntry.closeTimer = null;
+        }
+      });
+
+      floatingCardEl.addEventListener("mouseleave", () => {
+        if (openEntry && lockedEntry !== openEntry) {
+          scheduleClose(openEntry);
+        }
+      });
+    }
+
+    floatingCardEl.addEventListener("click", (e) => e.stopPropagation());
+
+    // 拖曳或縮放地圖時同步更新浮動卡片的整數座標
+    map.on("move", () => {
+      if (openEntry) positionFloatingCard(openEntry);
+    });
+
+    organizations.forEach((org) => {
+      const meta = CATEGORY_META[org.category];
+      const rootEl = document.createElement("div");
+      rootEl.className = "org-marker-root";
+      rootEl.style.setProperty("--marker-color", meta.color);
+      rootEl.style.setProperty("--marker-bg", meta.bg);
+      rootEl.style.setProperty("--marker-halo", meta.halo);
+
+      rootEl.innerHTML = `
+        <div class="org-trigger">
+          <div class="org-dot"></div>
+          <div class="org-short-label dir-${org.labelDir}">${org.shortName}</div>
+        </div>
+      `;
+
+      const marker = new maplibregl.Marker({
+        element: rootEl,
+        anchor: "center",
+        subpixelPositioning: false
+      })
+        .setLngLat([org.lng, org.lat])
+        .addTo(map);
+
+      const triggerEl = rootEl.querySelector(".org-trigger");
+      const labelEl = rootEl.querySelector(".org-short-label");
+
+      const entry = {
+        org,
+        marker,
+        rootEl,
+        triggerEl,
+        labelEl,
+        isDimmed: false,
+        closeTimer: null
+      };
+
+      if (supportsHover) {
+        triggerEl.addEventListener("mouseenter", () => {
+          if (entry.isDimmed) return;
+          openCard(entry, false);
+        });
+        triggerEl.addEventListener("mouseleave", () => scheduleClose(entry));
+      }
+
+      triggerEl.addEventListener("click", (e) => {
+        e.stopPropagation();
+        if (entry.isDimmed) return;
+        if (lockedEntry === entry) {
+          closeCard(entry);
+        } else {
+          openCard(entry, true);
+        }
+      });
+
+      markerEntries.push(entry);
+    });
+
+    // 將上下置中短標籤改為純整數像素偏移，避免奇數寬度出現 0.5px 模糊
+    function alignShortLabels() {
+      markerEntries.forEach(({ org, labelEl }) => {
+        if (org.labelDir !== "top" && org.labelDir !== "bottom") return;
+        const width = labelEl.offsetWidth;
+        if (width > 0) {
+          labelEl.style.left = `${Math.round((14 - width) / 2)}px`;
+        }
+      });
+    }
+
+    alignShortLabels();
+    if (document.fonts && document.fonts.ready) {
+      document.fonts.ready.then(alignShortLabels);
+    }
+
+    // 點擊地圖空白處或按 Esc 鍵可關閉卡片
+    map.on("click", () => {
+      if (openEntry) closeCard(openEntry);
+    });
+
+    document.addEventListener("keydown", (e) => {
+      if (e.key === "Escape" && openEntry) closeCard(openEntry);
+    });
+
+    window.addEventListener("resize", () => {
+      alignShortLabels();
+      if (openEntry) positionFloatingCard(openEntry);
+    });
+
+    // =========================================================================
+    // 9. 視野切換按鈕（1 公里核心圈 <-> 3 公里探索全區）
+    // =========================================================================
+    const btnFocus1km = document.getElementById("btnFocus1km");
+    const btnView3km = document.getElementById("btnView3km");
+
+    function setActiveViewBtn(activeBtn) {
+      [btnFocus1km, btnView3km].forEach((btn) => {
+        btn.classList.toggle("is-active", btn === activeBtn);
+      });
+    }
+
+    function fitTo1km(animate = true) {
+      const isMobile = window.innerWidth <= 640;
+      const padding = isMobile
+        ? { top: 76, right: 24, bottom: 72, left: 24 }
+        : { top: 52, right: 44, bottom: 52, left: 260 };
+
+      map.fitBounds(getCircleBounds(CENTER_LNG, CENTER_LAT, 1120), {
+        padding,
+        duration: animate ? 750 : 0
+      });
+      setActiveViewBtn(btnFocus1km);
+    }
+
+    function fitTo3km(animate = true) {
+      const isMobile = window.innerWidth <= 640;
+      const padding = isMobile
+        ? { top: 68, right: 20, bottom: 68, left: 20 }
+        : { top: 36, right: 44, bottom: 36, left: 260 };
+
+      map.fitBounds(getCircleBounds(CENTER_LNG, CENTER_LAT, 3150), {
+        padding,
+        duration: animate ? 850 : 0
+      });
+      setActiveViewBtn(btnView3km);
+    }
+
+    btnFocus1km.addEventListener("click", () => fitTo1km(true));
+    btnView3km.addEventListener("click", () => fitTo3km(true));
+
+    // 初始對齊 1 公里核心視野（涵蓋南機場周邊與心手村外圍脈絡）
+    fitTo1km(false);
+
+    // =========================================================================
+    // 10. 左下角圖例雙模式篩選（組織類別 <-> 服務功能單選膠囊）與面板收合控制
+    // =========================================================================
+    const filterModeSwitchEl = document.getElementById("filterModeSwitch");
+    const filterStageEl = document.getElementById("filterStage");
+    const paneCategoryEl = document.getElementById("paneCategory");
+    const paneFunctionEl = document.getElementById("paneFunction");
+    const categoryListEl = document.getElementById("categoryList");
+    const functionListEl = document.getElementById("functionList");
+    const functionGuideEl = document.getElementById("functionGuide");
+    const legendAttrKeyEl = document.getElementById("legendAttrKey");
+    const btnShowAll = document.getElementById("btnShowAll");
+    const btnModeCategory = document.getElementById("btnModeCategory");
+    const btnModeFunction = document.getElementById("btnModeFunction");
+    const categoryButtons = new Map();
+    const functionButtons = new Map();
+
+    // 同步分頁舞台高度，讓組織類別與服務功能切換及導讀行數變化時都能流暢過渡
+    function syncFilterStageHeight(animate = true) {
+      const activePane = filterMode === "category" ? paneCategoryEl : paneFunctionEl;
+      const targetHeight = activePane.offsetHeight;
+      if (!targetHeight) return;
+
+      if (!animate) {
+        filterStageEl.style.transition = "none";
+        filterStageEl.style.height = `${targetHeight}px`;
+        void filterStageEl.offsetHeight;
+        filterStageEl.style.transition = "";
+      } else {
+        filterStageEl.style.height = `${targetHeight}px`;
+      }
+    }
+
+    // 重置兩套篩選條件為「顯示全部」，避免分頁切換互相衝突
+    function resetAllFilters() {
+      Object.keys(CATEGORY_META).forEach((k) => activeCategories.add(k));
+      selectedFunction = "全部";
+    }
+
+    function applyFilterVisibility(animateGuide = false) {
+      const isCategoryMode = filterMode === "category";
+
+      markerEntries.forEach((entry) => {
+        const isMatched = isCategoryMode
+          ? activeCategories.has(entry.org.category)
+          : selectedFunction === "全部" || entry.org.functions.includes(selectedFunction);
+
+        entry.isDimmed = !isMatched;
+        entry.rootEl.classList.toggle("is-dimmed", !isMatched);
+
+        if (!isMatched && openEntry === entry) {
+          closeCard(entry);
+        }
+      });
+
+      categoryButtons.forEach((btn, key) => {
+        const isActive = activeCategories.has(key);
+        btn.classList.toggle("is-inactive", !isActive);
+        btn.setAttribute("aria-pressed", String(isActive));
+      });
+
+      functionButtons.forEach((btn, key) => {
+        const isSelected = selectedFunction === key;
+        btn.classList.toggle("is-selected", isSelected);
+        btn.setAttribute("aria-checked", String(isSelected));
+      });
+
+      const activeOption = FUNCTION_OPTIONS.find((opt) => opt.key === selectedFunction) || FUNCTION_OPTIONS[0];
+      if (functionGuideEl.textContent !== activeOption.guide) {
+        functionGuideEl.textContent = activeOption.guide;
+        if (animateGuide) {
+          functionGuideEl.classList.remove("is-updating");
+          void functionGuideEl.offsetWidth;
+          functionGuideEl.classList.add("is-updating");
+        }
+      }
+
+      if (isCategoryMode) {
+        const allSelected = activeCategories.size === Object.keys(CATEGORY_META).length;
+        btnShowAll.classList.toggle("is-hidden", allSelected);
+      } else {
+        btnShowAll.classList.toggle("is-hidden", selectedFunction === "全部");
+      }
+    }
+
+    // 平滑切換「組織類別」與「服務功能」分頁並自動重置篩選條件
+    function switchFilterMode(nextMode) {
+      if (filterMode === nextMode) return;
+      filterMode = nextMode;
+      resetAllFilters();
+
+      const isCategoryMode = filterMode === "category";
+      filterModeSwitchEl.classList.toggle("is-function-mode", !isCategoryMode);
+
+      btnModeCategory.classList.toggle("is-active", isCategoryMode);
+      btnModeCategory.setAttribute("aria-selected", String(isCategoryMode));
+      btnModeFunction.classList.toggle("is-active", !isCategoryMode);
+      btnModeFunction.setAttribute("aria-selected", String(!isCategoryMode));
+
+      paneCategoryEl.classList.toggle("is-active", isCategoryMode);
+      paneCategoryEl.setAttribute("aria-hidden", String(!isCategoryMode));
+      paneFunctionEl.classList.toggle("is-active", !isCategoryMode);
+      paneFunctionEl.setAttribute("aria-hidden", String(isCategoryMode));
+
+      legendAttrKeyEl.classList.toggle("is-visible", !isCategoryMode);
+      legendAttrKeyEl.setAttribute("aria-hidden", String(isCategoryMode));
+
+      applyFilterVisibility(false);
+      syncFilterStageHeight(true);
+    }
+
+    // 一次建立雙分頁按鈕 DOM，避免切換分頁時重建元素造成閃動
+    function initFilterPanels() {
+      Object.entries(CATEGORY_META).forEach(([key, meta]) => {
+        const count = organizations.filter((org) => org.category === key).length;
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.className = "legend-item";
+        btn.innerHTML = `
+          <span class="legend-item-left">
+            <span class="legend-dot" style="background-color: ${meta.color};"></span>
+            <span class="legend-label">${meta.label}</span>
+          </span>
+          <span class="legend-count">${count}</span>
+        `;
+
+        btn.addEventListener("click", () => {
+          if (activeCategories.has(key)) {
+            activeCategories.delete(key);
+          } else {
+            activeCategories.add(key);
+          }
+          applyFilterVisibility(false);
+        });
+
+        categoryButtons.set(key, btn);
+        categoryListEl.appendChild(btn);
+      });
+
+      FUNCTION_OPTIONS.forEach((opt) => {
+        const count = opt.key === "全部"
+          ? organizations.length
+          : organizations.filter((org) => org.functions.includes(opt.key)).length;
+
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.className = "legend-pill";
+        btn.setAttribute("role", "radio");
+        btn.innerHTML = `
+          <span>${opt.label}</span>
+          <span class="legend-pill-count">(${count})</span>
+        `;
+
+        btn.addEventListener("click", () => {
+          if (selectedFunction === opt.key) return;
+          selectedFunction = opt.key;
+          applyFilterVisibility(true);
+          syncFilterStageHeight(true);
+        });
+
+        functionButtons.set(opt.key, btn);
+        functionListEl.appendChild(btn);
+      });
+
+      applyFilterVisibility(false);
+      syncFilterStageHeight(false);
+
+      // 監聽面板內容尺寸變化（如手機版展開、視窗縮放、字型載入完成），保持舞台高度精準對齊
+      if (typeof ResizeObserver !== "undefined") {
+        const stageResizeObserver = new ResizeObserver(() => {
+          syncFilterStageHeight(true);
+        });
+        stageResizeObserver.observe(paneCategoryEl);
+        stageResizeObserver.observe(paneFunctionEl);
+      }
+
+      if (document.fonts && document.fonts.ready) {
+        document.fonts.ready.then(() => syncFilterStageHeight(false));
+      }
+    }
+
+    btnModeCategory.addEventListener("click", () => switchFilterMode("category"));
+    btnModeFunction.addEventListener("click", () => switchFilterMode("function"));
+
+    btnShowAll.addEventListener("click", () => {
+      resetAllFilters();
+      applyFilterVisibility(filterMode === "function");
+      syncFilterStageHeight(true);
+    });
+
+    initFilterPanels();
+
+    // 面板收合／展開通用綁定（左上標題欄、左下篩選欄）
+    function bindCollapsiblePanel(panelId, btnId, collapseLabel, expandLabel) {
+      const panelEl = document.getElementById(panelId);
+      const btnEl = document.getElementById(btnId);
+      if (!panelEl || !btnEl) return;
+
+      btnEl.addEventListener("click", () => {
+        const isCollapsed = panelEl.classList.toggle("is-collapsed");
+        const label = isCollapsed ? expandLabel : collapseLabel;
+        btnEl.setAttribute("aria-expanded", String(!isCollapsed));
+        btnEl.title = label;
+        btnEl.setAttribute("aria-label", label);
+      });
+    }
+
+    bindCollapsiblePanel("mastheadPanel", "btnToggleMasthead", "收合標題欄", "展開標題欄");
+    bindCollapsiblePanel("legendPanel", "btnToggleLegend", "收合篩選欄", "展開篩選欄");
+
+    // 右下角自訂縮放控制
+    document.getElementById("btnZoomIn").addEventListener("click", () => map.zoomIn({ duration: 250 }));
+    document.getElementById("btnZoomOut").addEventListener("click", () => map.zoomOut({ duration: 250 }));
+  </script>
+</body>
+</html>
